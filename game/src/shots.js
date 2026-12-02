@@ -1,141 +1,135 @@
-// Sunnypatch — screenshot scenes. Each one plays the real rules forward from
-// a fresh garden for a fixed number of days, steered by a simple scripted
-// gardener (plant a mixed bed, water everything, harvest what ripens), so
-// every frame is what a short real game looks like and the same seed always
-// gives the same frame. The cover shows beds at several stages of growth,
-// the watering can in hand, the seed and harvest inventory and the calendar.
+// Sunnypatch — the four screenshot scenes. Each scene drives the real
+// rules from a fresh garden: a scripted gardener sows a mixed planting,
+// waters it and picks what ripens, day after day, so every captured frame
+// is an honest moment from an actual game and one seed always replays to
+// the same frame.
 
-import { ENERGY_MAX, GARDEN, TANK_MAX, plotColRow } from './config.js';
-import { buySeed, endDay, harvestPlot, plantSeed, startGame, waterPlot } from './world.js';
+import { CAN_CAPACITY, DAY_ENERGY, bedCentre } from './config.js';
+import { bedIsRipe, beginSeason, buySeedPacket, endDay, pickCrop, sowSeed, waterBed } from './world.js';
 
-function waterAll(state) {
-  for (let i = 0; i < state.plots.length; i += 1) {
-    if (state.plots[i].crop !== null && state.plots[i].moisture < 2) waterPlot(state, i);
-  }
-}
-
-function harvestRipe(state) {
-  for (let i = 0; i < state.plots.length; i += 1) {
-    if (state.plots[i].crop !== null) harvestPlot(state, i);
-  }
-}
-
-// Plant a mixed bed: lettuce up front (fast), carrots and tomatoes behind,
-// pumpkins at the back for the long game. The mix matches the starting seed
-// pouch exactly (8 lettuce, 8 carrot, 4 tomato, 4 pumpkin).
-const PLAN = [
+// The planting plan for the whole patch, front rows fast, back rows slow:
+// lettuce ripens overnight, pumpkins take the long way. The mix spends
+// exactly the opening pouch (8 lettuce, 8 carrot, 4 tomato, 4 pumpkin).
+const PLANTING_PLAN = [
   'lettuce', 'lettuce', 'carrot', 'carrot', 'tomato', 'pumpkin',
   'lettuce', 'carrot', 'carrot', 'tomato', 'tomato', 'pumpkin',
   'lettuce', 'lettuce', 'carrot', 'tomato', 'pumpkin', 'pumpkin',
   'lettuce', 'carrot', 'carrot', 'lettuce', 'carrot', 'lettuce',
 ];
 
-// Keep the pouch stocked to the plan's mix, buying with the harvest coins
-// while they last, so the beds never stand empty for want of a seed.
-const STOCK = { lettuce: 8, carrot: 8, tomato: 4, pumpkin: 4 };
-function stockUp(state) {
-  for (const type of Object.keys(STOCK)) {
-    while (state.seeds[type] < STOCK[type] && state.coins >= 2) {
-      if (!buySeed(state, type)) break;
+const POUCH_TARGET = { lettuce: 8, carrot: 8, tomato: 4, pumpkin: 4 };
+
+function restockPouch(garden) {
+  // Spend harvest coins keeping the pouch at its opening mix, so the beds
+  // never stand empty for want of a seed.
+  for (const kind of Object.keys(POUCH_TARGET)) {
+    while (garden.seedPouch[kind] < POUCH_TARGET[kind] && garden.coins >= 2) {
+      if (!buySeedPacket(garden, kind)) break;
     }
   }
 }
 
-function plantPlan(state) {
-  for (let i = 0; i < PLAN.length; i += 1) {
-    if (state.plots[i].crop === null && state.seeds[PLAN[i]] > 0) plantSeed(state, i, PLAN[i]);
-  }
+function waterEverything(garden) {
+  garden.beds.forEach((bed, i) => {
+    if (bed.crop !== null && bed.moisture < 2) waterBed(garden, i);
+  });
 }
 
-function tendAll(state) {
-  // One full round of tending: stock up, harvest what is ripe, fill empty
-  // beds, water everything. The scripted gardener is generous with energy
-  // and water so the scene shows a tended garden; both are reset to full
-  // afterwards.
-  state.energy = 1000;
-  state.water = 100;
-  stockUp(state);
-  harvestRipe(state);
-  plantPlan(state);
-  waterAll(state);
-  state.energy = ENERGY_MAX;
-  state.water = TANK_MAX;
+function pickEverythingRipe(garden) {
+  garden.beds.forEach((bed, i) => {
+    if (bedIsRipe(bed)) pickCrop(garden, i);
+  });
 }
 
-function playDays(state, days) {
+function sowThePlan(garden) {
+  PLANTING_PLAN.forEach((kind, i) => {
+    if (garden.beds[i].crop === null && garden.seedPouch[kind] > 0) {
+      sowSeed(garden, i, kind);
+    }
+  });
+}
+
+function tendTheGarden(garden) {
+  // One morning of work: restock, pick, sow, water. The scripted gardener
+  // borrows bottomless energy and water so the scene shows a tended patch;
+  // both are handed back at their honest levels afterwards.
+  garden.energy = 1000;
+  garden.canWater = 100;
+  restockPouch(garden);
+  pickEverythingRipe(garden);
+  sowThePlan(garden);
+  waterEverything(garden);
+  garden.energy = DAY_ENERGY;
+  garden.canWater = CAN_CAPACITY;
+}
+
+function playThroughDays(garden, days) {
   for (let d = 0; d < days; d += 1) {
-    tendAll(state);
-    endDay(state);
-    if (state.screen === 'over') break;
+    tendTheGarden(garden);
+    endDay(garden);
+    if (garden.screen === 'over') break;
   }
-  state.energy = ENERGY_MAX;
-  state.water = TANK_MAX;
+  garden.energy = DAY_ENERGY;
+  garden.canWater = CAN_CAPACITY;
 }
 
-function setMouse(mouse, x, y, down = false) {
-  mouse.x = x;
-  mouse.y = y;
-  mouse.down = down;
+function parkPointer(pointer, x, y, down) {
+  pointer.x = x;
+  pointer.y = y;
+  pointer.down = down;
 }
 
-function plotCenter(index) {
-  const { col, row } = plotColRow(index);
-  return {
-    x: GARDEN.x + col * (GARDEN.plot + GARDEN.gap) + GARDEN.plot / 2,
-    y: GARDEN.y + row * (GARDEN.plot + GARDEN.gap) + GARDEN.plot / 2,
-  };
+function splashAt(garden, bedIndex, ages) {
+  const c = bedCentre(bedIndex);
+  ages.forEach((age, i) => {
+    garden.motes.push({
+      x: c.x + 10 + i * 5, y: c.y + 10 + i * 7, vx: 0, vy: 0,
+      r: 2.5 + (i % 2) * 0.5, colour: '#7ec8f0', life: 1.2, age,
+    });
+  });
+  return c;
 }
 
-export const SHOT_NAMES = ['cover', 'plant', 'harvest', 'over'];
+export const SCENE_NAMES = ['cover', 'plant', 'harvest', 'over'];
 
-export function applyShot(state, mouse, name) {
-  startGame(state);
+export function stageScene(garden, pointer, name) {
+  beginSeason(garden);
   if (name === 'plant') {
-    // Day 1: a fresh bed just planted and watered, can in hand.
-    tendAll(state);
-    state.tool = 'water';
-    const c = plotCenter(7);
-    setMouse(mouse, c.x, c.y, true);
-    state.particles.push(
-      { x: c.x + 10, y: c.y + 10, r: 3, color: '#7ec8f0', ttl: 1.2, age: 0.3 },
-      { x: c.x + 18, y: c.y + 22, r: 2.5, color: '#7ec8f0', ttl: 1.2, age: 0.6 },
-      { x: c.x + 4, y: c.y + 26, r: 2.5, color: '#7ec8f0', ttl: 1.2, age: 0.9 },
-    );
+    // Day 1: the whole patch freshly sown and watered, can in hand.
+    tendTheGarden(garden);
+    garden.tool = 'water';
+    const c = splashAt(garden, 7, [0.3, 0.6, 0.9]);
+    parkPointer(pointer, c.x, c.y, true);
     return;
   }
   if (name === 'cover') {
-    // Mid-season, day 6: beds at every stage, some ripe, basket filling up.
-    // Water everything but leave the ripe crops standing for the frame.
-    playDays(state, 5);
-    state.energy = 1000;
-    state.water = 100;
-    waterAll(state);
-    state.energy = ENERGY_MAX;
-    state.water = TANK_MAX;
-    state.tool = 'water';
-    const c = plotCenter(14);
-    setMouse(mouse, c.x, c.y, true);
-    state.particles.push(
-      { x: c.x + 10, y: c.y + 8, r: 3, color: '#7ec8f0', ttl: 1.2, age: 0.2 },
-      { x: c.x + 16, y: c.y + 20, r: 2.5, color: '#7ec8f0', ttl: 1.2, age: 0.5 },
-    );
+    // Day 6: growth at every stage across the beds, a few crops ripe and
+    // waiting, the basket already filling — the game in one frame.
+    playThroughDays(garden, 5);
+    garden.energy = 1000;
+    garden.canWater = 100;
+    waterEverything(garden);
+    garden.energy = DAY_ENERGY;
+    garden.canWater = CAN_CAPACITY;
+    garden.tool = 'water';
+    const c = splashAt(garden, 14, [0.2, 0.5]);
+    parkPointer(pointer, c.x, c.y, true);
     return;
   }
   if (name === 'harvest') {
-    // A big harvest morning: many ripe crops, full basket, coins pouring in.
-    playDays(state, 8);
-    state.tool = 'harvest';
-    const c = plotCenter(10);
-    setMouse(mouse, c.x, c.y, false);
-    state.floating.push(
-      { x: c.x, y: c.y - 10, text: '+27 coins', color: '#ffd94d', ttl: 3.0, age: 0 },
-    );
+    // Day 9: a heavy picking morning — ripe beds everywhere, basket full,
+    // coins still floating up from the last pick.
+    playThroughDays(garden, 8);
+    garden.tool = 'harvest';
+    const c = bedCentre(10);
+    parkPointer(pointer, c.x, c.y, false);
+    garden.popups.push({ x: c.x, y: c.y - 10, text: '+27 coins', colour: '#ffd94d', life: 3.0, age: 0 });
     return;
   }
   if (name === 'over') {
-    // The whole season played out: the game-over screen with final score.
-    playDays(state, 21);
+    // All twenty-one days played out to the season's end screen.
+    playThroughDays(garden, 21);
     return;
   }
-  // Unknown shot name: leave the garden as day 1.
+  // An unknown scene name leaves a plain first morning.
 }

@@ -1,142 +1,150 @@
-// Sunnypatch — layout, crops, seasons and tuning in one place.
-// Every screen position the game uses lives here, so the renderer and the
-// input handler always agree about where a button or a garden bed is.
+// Sunnypatch — every constant the game shares: the canvas size, the garden
+// grid, the four crops, the three seasons, and the rectangles the renderer
+// draws and the input handler hit-tests. One source of truth for geometry,
+// so what you see is exactly what you can click.
 
-export const VIEW_W = 1280;
-export const VIEW_H = 800;
+export const CANVAS_W = 1280;
+export const CANVAS_H = 800;
+export const BAR_H = 54;
 
-export const TOP_H = 56;
-export const DAYS_TOTAL = 21;
-export const DAYS_PER_SEASON = 7;
-export const ENERGY_MAX = 20;
-export const TANK_MAX = 10;
-export const START_COINS = 12;
+export const SEASON_DAYS = 7;
+export const TOTAL_DAYS = 21;
+export const DAY_ENERGY = 20;
+export const CAN_CAPACITY = 10;
+export const OPENING_COINS = 12;
 
+// The three seasons, in order. `skyTop`/`skyLow` tint the background,
+// `tint` colours the calendar row and the crop's season badge.
 export const SEASONS = [
-  { name: 'Spring', color: '#7ec850', leaf: '#5da83c', sky: ['#bfe8ff', '#e8f7d9'] },
-  { name: 'Summer', color: '#f2b705', leaf: '#3f9e4d', sky: ['#8fd4ff', '#fff3c4'] },
-  { name: 'Autumn', color: '#e07840', leaf: '#c96a2e', sky: ['#ffd9a0', '#ffe9c9'] },
+  { name: 'Spring', tint: '#79c94f', leaf: '#57a83a', skyTop: '#aee2ff', skyLow: '#eaf8dc' },
+  { name: 'Summer', tint: '#f0b400', leaf: '#37914a', skyTop: '#8fd2ff', skyLow: '#fdf3c2' },
+  { name: 'Autumn', tint: '#dd7434', leaf: '#bd6229', skyTop: '#ffcf96', skyLow: '#ffeccb' },
 ];
 
-// Crops: each pays off on its own schedule and loves one season. In its
-// season a crop grows one extra step a day and sells for half as much again,
-// so the choice is always "plant now, or wait for the season that rewards it".
+// One entry per crop. `growDays` is how many watered nights it needs to
+// ripen; `lovesSeason` is the index into SEASONS where it grows a bonus
+// step each night and sells for 50% more.
 export const CROPS = [
   {
     id: 'lettuce', name: 'Sunny Lettuce', short: 'Lettuce',
-    cost: 2, sell: 5, days: 1, season: 0,
-    blurb: 'Fast and friendly',
-    leaf: '#69b34c', ripe: '#8ed081', fruit: '#c9f2a8',
+    seedCost: 2, salePrice: 5, growDays: 1, lovesSeason: 0,
+    tagline: 'Quick and cheerful', leafTone: '#6cb84e', ripeTone: '#93d67f', fruitTone: '#cdf5ab',
   },
   {
     id: 'carrot', name: 'Crunchy Carrot', short: 'Carrot',
-    cost: 3, sell: 9, days: 2, season: 0,
-    blurb: 'Sweet under the soil',
-    leaf: '#4da34a', ripe: '#e8823a', fruit: '#ff9d4d',
+    seedCost: 3, salePrice: 9, growDays: 2, lovesSeason: 0,
+    tagline: 'Sweet roots below', leafTone: '#4da34a', ripeTone: '#e8823a', fruitTone: '#ffa14f',
   },
   {
     id: 'tomato', name: 'Ruby Tomato', short: 'Tomato',
-    cost: 5, sell: 18, days: 3, season: 1,
-    blurb: 'Loves the summer sun',
-    leaf: '#3e8f3e', ripe: '#d9382b', fruit: '#ff5a4d',
+    seedCost: 5, salePrice: 18, growDays: 3, lovesSeason: 1,
+    tagline: 'Drinks in the sun', leafTone: '#3c8c3c', ripeTone: '#d03428', fruitTone: '#ff6152',
   },
   {
     id: 'pumpkin', name: 'Golden Pumpkin', short: 'Pumpkin',
-    cost: 8, sell: 32, days: 4, season: 2,
-    blurb: 'Slow, heavy, golden',
-    leaf: '#2f7d33', ripe: '#e8890c', fruit: '#ffb020',
+    seedCost: 8, salePrice: 32, growDays: 4, lovesSeason: 2,
+    tagline: 'Slow, round, rich', leafTone: '#2e7a30', ripeTone: '#e8890c', fruitTone: '#ffb52a',
   },
 ];
 
-export const CROP_BY_ID = Object.fromEntries(CROPS.map((c) => [c.id, c]));
+export const CROP_INDEX = new Map(CROPS.map((c) => [c.id, c]));
 
-export function seasonOf(day) {
-  return Math.min(SEASONS.length - 1, Math.floor((day - 1) / DAYS_PER_SEASON));
+export function seasonIndexForDay(day) {
+  const clamped = Math.max(1, Math.min(TOTAL_DAYS, day));
+  return Math.floor((clamped - 1) / SEASON_DAYS);
 }
 
-export function seasonName(day) {
-  return SEASONS[seasonOf(day)].name;
-}
+// ---- where things are -----------------------------------------------------
 
-// ---- geometry -----------------------------------------------------------
+export const BEDS = { left: 250, top: 92, cols: 6, rows: 4, cell: 96, gap: 12 };
+export const POUCH_X = 8;
+export const POUCH_W = 230;
+export const SIDE_X = 902;
+export const SIDE_W = 370;
 
-export const GARDEN = { x: 252, y: 96, cols: 6, rows: 4, plot: 96, gap: 12 };
-export const LEFT = { x: 8, w: 232 };
-export const RIGHT = { x: 900, w: 372 };
-
-export function plotRect(col, row) {
+export function bedRect(col, row) {
   return {
-    x: GARDEN.x + col * (GARDEN.plot + GARDEN.gap),
-    y: GARDEN.y + row * (GARDEN.plot + GARDEN.gap),
-    w: GARDEN.plot,
-    h: GARDEN.plot,
+    x: BEDS.left + col * (BEDS.cell + BEDS.gap),
+    y: BEDS.top + row * (BEDS.cell + BEDS.gap),
+    w: BEDS.cell,
+    h: BEDS.cell,
   };
 }
 
-export function plotIndexAt(x, y) {
-  if (x < GARDEN.x || y < GARDEN.y) return -1;
-  const col = Math.floor((x - GARDEN.x) / (GARDEN.plot + GARDEN.gap));
-  const row = Math.floor((y - GARDEN.y) / (GARDEN.plot + GARDEN.gap));
-  if (col < 0 || col >= GARDEN.cols || row < 0 || row >= GARDEN.rows) return -1;
-  const r = plotRect(col, row);
-  if (x > r.x + r.w || y > r.y + r.h) return -1;
-  return row * GARDEN.cols + col;
+export function bedAtPoint(x, y) {
+  const col = Math.floor((x - BEDS.left) / (BEDS.cell + BEDS.gap));
+  const row = Math.floor((y - BEDS.top) / (BEDS.cell + BEDS.gap));
+  if (col < 0 || col >= BEDS.cols || row < 0 || row >= BEDS.rows) return -1;
+  const r = bedRect(col, row);
+  return x <= r.x + r.w && y <= r.y + r.h ? row * BEDS.cols + col : -1;
 }
 
-export function plotColRow(index) {
-  return { col: index % GARDEN.cols, row: Math.floor(index / GARDEN.cols) };
+export function bedColRow(index) {
+  return { col: index % BEDS.cols, row: Math.floor(index / BEDS.cols) };
 }
 
-// Seed cards in the left panel: one per crop, in CROPS order.
+export function bedCentre(index) {
+  const { col, row } = bedColRow(index);
+  const r = bedRect(col, row);
+  return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+}
+
+// Seed pouch cards down the left edge, one per crop.
 export function seedCardRect(i) {
-  return { x: LEFT.x, y: 96 + i * 108, w: LEFT.w, h: 100 };
+  return { x: POUCH_X, y: 92 + i * 108, w: POUCH_W, h: 100 };
 }
 
-export function buyButtonRect(i) {
-  const r = seedCardRect(i);
-  return { x: r.x + r.w - 62, y: r.y + r.h - 30, w: 54, h: 22 };
+export function seedBuyRect(i) {
+  const card = seedCardRect(i);
+  return { x: card.x + card.w - 64, y: card.y + card.h - 30, w: 56, h: 22 };
 }
 
-// Toolbelt under the garden: three tools, then the water tank gauge.
-export function toolRect(i) {
-  return { x: GARDEN.x + i * 118, y: 540, w: 108, h: 52 };
+export function basketRect() {
+  return { x: POUCH_X, y: 540, w: POUCH_W, h: 176 };
 }
 
-export function tankRect() {
-  return { x: GARDEN.x + 3 * 118 + 8, y: 540, w: 268, h: 52 };
+// Tool buttons under the beds, then the watering-can gauge.
+export function toolButtonRect(i) {
+  return { x: BEDS.left + i * 118, y: 540, w: 108, h: 52 };
 }
 
-// Season calendar: three rows (one per season) of seven day cells.
+export function canGaugeRect() {
+  return { x: BEDS.left + 3 * 118 + 8, y: 540, w: 274, h: 52 };
+}
+
+// Season calendar on the right: one row of seven day cells per season.
 export function calendarCellRect(season, dayInSeason) {
-  const x0 = RIGHT.x + 64;
-  const y0 = 96 + season * 62;
-  return { x: x0 + dayInSeason * 44, y: y0, w: 38, h: 38 };
+  return { x: SIDE_X + 66 + dayInSeason * 44, y: 92 + season * 62, w: 38, h: 38 };
 }
 
-export function endDayRect() {
-  return { x: RIGHT.x, y: 330, w: RIGHT.w, h: 54 };
+export function todayCardRect() {
+  return { x: SIDE_X, y: 286, w: SIDE_W, h: 34 };
 }
 
-export function wellRect() {
-  return { x: RIGHT.x, y: 396, w: RIGHT.w, h: 54 };
+export function endDayButtonRect() {
+  return { x: SIDE_X, y: 332, w: SIDE_W, h: 54 };
 }
 
-export function muteRect() {
-  return { x: VIEW_W - 92, y: 10, w: 36, h: 36 };
+export function wellButtonRect() {
+  return { x: SIDE_X, y: 398, w: SIDE_W, h: 54 };
 }
 
-export function pauseRect() {
-  return { x: VIEW_W - 48, y: 10, w: 36, h: 36 };
+export function soundButtonRect() {
+  return { x: CANVAS_W - 92, y: 9, w: 36, h: 36 };
+}
+
+export function pauseButtonRect() {
+  return { x: CANVAS_W - 48, y: 9, w: 36, h: 36 };
 }
 
 export function startButtonRect() {
-  return { x: VIEW_W / 2 - 130, y: 520, w: 260, h: 64 };
+  return { x: CANVAS_W / 2 - 130, y: 520, w: 260, h: 64 };
 }
 
-export function restartButtonRect() {
-  return { x: VIEW_W / 2 - 130, y: 640, w: 260, h: 56 };
+export function againButtonRect() {
+  return { x: CANVAS_W / 2 - 130, y: 636, w: 260, h: 56 };
 }
 
-export function inRect(r, x, y) {
-  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+export function pointIn(rect, x, y) {
+  return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
 }

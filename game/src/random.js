@@ -1,21 +1,17 @@
-// Sunnypatch — a tiny seeded random generator (mulberry32) so a screenshot
-// scene or a play-test can replay the exact same garden from one seed.
+// Sunnypatch — a seeded pseudo-random generator (mulberry32). One seed
+// always grows the same garden, which is what lets the screenshot scenes
+// and the play-test replay a fixed season frame by frame.
 
-export function makeRng(seed) {
-  let a = seed >>> 0;
-  return function next() {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+export function seededRandom(seed) {
+  let state = seed >>> 0;
+  return function nextRandom() {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-export function pick(rng, array) {
-  return array[Math.floor(rng() * array.length)];
-}
-
-export function rangeInt(rng, min, max) {
-  return min + Math.floor(rng() * (max - min + 1));
+export function randomChoice(rng, items) {
+  return items[Math.floor(rng() * items.length)];
 }
